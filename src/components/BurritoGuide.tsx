@@ -93,7 +93,7 @@ const LOGS: { id: LogTo; label: string; prompt: string }[] = [
   {
     id: "top3",
     label: "Daily top-3 summary",
-    prompt: "Keep a running list, then send me a short top-3 summary of what actually needs me.",
+    prompt: "Add it to a running list of what needs me: who wrote, what they need, and any due date.",
   },
 ];
 
@@ -114,7 +114,9 @@ function loadSaved(): Saved {
     return {
       ...DEFAULTS,
       ...parsed,
-      matters: Array.isArray(parsed.matters) && parsed.matters.length ? parsed.matters : DEFAULTS.matters,
+      matters: Array.isArray(parsed.matters)
+        ? parsed.matters.filter((id): id is MatterId => MATTERS.some((m) => m.id === id))
+        : DEFAULTS.matters,
       checks: { ...EMPTY_CHECKS, ...(parsed.checks ?? {}) },
     };
   } catch {
@@ -130,6 +132,13 @@ function buildPrompt(state: Saved): string {
   const tone = TONES.find((t) => t.id === state.tone)?.prompt ?? TONES[0].prompt;
   const name = state.firstName.trim();
   const signOff = name ? ` Sign each draft as ${name}.` : "";
+  const dailyDigest =
+    state.logTo === "top3"
+      ? [
+          "",
+          "Once a day, send me one short top-3 summary of what actually needs me. Do not send a new digest for every scan or every email.",
+        ]
+      : [];
 
   return [
     `${schedule}, scan my connected ${inbox} inbox for new unread emails since the last check.`,
@@ -141,12 +150,28 @@ function buildPrompt(state: Saved): string {
     "",
     "For every real action item:",
     `1. ${log}`,
-    `2. Write a ${tone} draft reply and save it as a draft.${signOff}`,
+    `2. Write a draft reply that sounds ${tone}, and save it as a draft.${signOff}`,
     "3. If nothing needs me, say so in one short line.",
+    ...dailyDigest,
     "",
     "CRITICAL RULE: DRAFT ≠ SENT.",
     GUARDRAIL,
   ].join("\n");
+}
+
+function clearAppliedPromptChecks(checks: Checks): Checks {
+  return { ...checks, copied: false, pasted: false, routineOn: false, liveTest: false };
+}
+
+function promptChanged(prev: Saved, next: Saved): boolean {
+  return (
+    prev.provider !== next.provider ||
+    prev.schedule !== next.schedule ||
+    prev.logTo !== next.logTo ||
+    prev.tone !== next.tone ||
+    prev.firstName !== next.firstName ||
+    prev.matters.join("|") !== next.matters.join("|")
+  );
 }
 
 function requiredDone(state: Saved): { done: number; total: number } {
@@ -172,6 +197,8 @@ export function BurritoGuide() {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<Saved>(DEFAULTS);
   const [copiedFlash, setCopiedFlash] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [promptDirty, setPromptDirty] = useState(false);
 
   useEffect(() => {
     setState(loadSaved());
@@ -212,7 +239,13 @@ export function BurritoGuide() {
     state.checks.noSecrets;
 
   function patch(partial: Partial<Saved>) {
-    setState((prev) => ({ ...prev, ...partial }));
+    const next = { ...state, ...partial };
+    if (!promptChanged(state, next)) {
+      setState(next);
+      return;
+    }
+    setPromptDirty(true);
+    setState({ ...next, checks: clearAppliedPromptChecks(next.checks) });
   }
 
   function toggleCheck(key: keyof Checks) {
@@ -223,25 +256,39 @@ export function BurritoGuide() {
   }
 
   function toggleMatter(id: MatterId) {
-    setState((prev) => {
-      const on = prev.matters.includes(id);
-      const matters = on ? prev.matters.filter((m) => m !== id) : [...prev.matters, id];
-      return { ...prev, matters };
-    });
+    const on = state.matters.includes(id);
+    const matters = on ? state.matters.filter((m) => m !== id) : [...state.matters, id];
+    setPromptDirty(true);
+    setState({ ...state, matters, checks: clearAppliedPromptChecks(state.checks) });
   }
 
   async function copyPrompt() {
+    let ok = false;
     try {
       await navigator.clipboard.writeText(prompt);
+      ok = true;
     } catch {
       const area = document.createElement("textarea");
-      area.value = prompt;
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand("copy");
-      area.remove();
+      try {
+        area.value = prompt;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.left = "-9999px";
+        document.body.appendChild(area);
+        area.select();
+        ok = document.execCommand("copy");
+      } finally {
+        area.remove();
+      }
     }
+    if (!ok) {
+      setCopiedFlash(false);
+      setCopyFailed(true);
+      return;
+    }
+    setCopyFailed(false);
     setCopiedFlash(true);
+    setPromptDirty(false);
     setState((prev) => ({ ...prev, checks: { ...prev.checks, copied: true } }));
   }
 
@@ -516,6 +563,11 @@ export function BurritoGuide() {
             </pre>
           </div>
 
+          {promptDirty ? (
+            <p data-testid="prompt-dirty" className="rounded-2xl bg-[#efe4cc] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--choco)]">
+              Your prompt changed. Copy it again, paste the new version into Grok Bot, and run one fresh test.
+            </p>
+          ) : null}
           <button
             type="button"
             data-testid="copy-prompt"
@@ -524,6 +576,11 @@ export function BurritoGuide() {
           >
             {copiedFlash ? "Copied!" : "Copy My Prompt"}
           </button>
+          {copyFailed ? (
+            <p data-testid="copy-failed" className="text-[13.5px] font-semibold text-[var(--ruby)]">
+              Copy did not work. Select the prompt above and copy it yourself.
+            </p>
+          ) : null}
         </Step>
 
         <Step
