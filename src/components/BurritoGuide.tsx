@@ -2,28 +2,21 @@
 
 import { ReactNode, useEffect, useMemo, useState } from "react";
 
-const STORAGE_KEY = "nbs-burrito-build";
+const STORAGE_KEY = "nbs-burrito-email-manager";
 
 type Provider = "gmail" | "outlook";
-type Schedule = "2h" | "twice" | "daily";
-type LogTo = "chat" | "notion" | "top3";
+type MorningTime = "7:30 AM" | "8:00 AM" | "9:00 AM";
 type Tone = "warm" | "short" | "friendly";
-
-type MatterId =
-  | "clients"
-  | "invoices"
-  | "deadlines"
-  | "deals"
-  | "team";
+type FollowWhen = "mon" | "monthu";
 
 type Checks = {
   grokOpen: boolean;
-  grokJob: boolean;
+  namedBot: boolean;
+  connected: boolean;
   oneInbox: boolean;
-  copied: boolean;
+  copiedSetup: boolean;
   pasted: boolean;
-  routineOn: boolean;
-  liveTest: boolean;
+  tested: boolean;
   draftSend: boolean;
   week1: boolean;
   noSecrets: boolean;
@@ -32,22 +25,27 @@ type Checks = {
 type Saved = {
   started: boolean;
   provider: Provider | null;
-  schedule: Schedule;
-  matters: MatterId[];
-  logTo: LogTo;
+  morningOn: boolean;
+  morningTime: MorningTime;
+  draftsOn: boolean;
   tone: Tone;
+  voiceSample: string;
+  followupOn: boolean;
+  followupWhen: FollowWhen;
+  vip: string;
+  cleanupOn: boolean;
   firstName: string;
   checks: Checks;
 };
 
 const EMPTY_CHECKS: Checks = {
   grokOpen: false,
-  grokJob: false,
+  namedBot: false,
+  connected: false,
   oneInbox: false,
-  copied: false,
+  copiedSetup: false,
   pasted: false,
-  routineOn: false,
-  liveTest: false,
+  tested: false,
   draftSend: false,
   week1: false,
   noSecrets: false,
@@ -56,52 +54,62 @@ const EMPTY_CHECKS: Checks = {
 const DEFAULTS: Saved = {
   started: false,
   provider: null,
-  schedule: "2h",
-  matters: ["clients", "invoices"],
-  logTo: "chat",
+  morningOn: true,
+  morningTime: "8:00 AM",
+  draftsOn: true,
   tone: "warm",
+  voiceSample: "",
+  followupOn: true,
+  followupWhen: "mon",
+  vip: "",
+  cleanupOn: false,
   firstName: "",
   checks: EMPTY_CHECKS,
 };
 
-const MATTERS: { id: MatterId; label: string }[] = [
-  { id: "clients", label: "Client replies" },
-  { id: "invoices", label: "Invoices & payments" },
-  { id: "deadlines", label: "Deadlines & calendar invites" },
-  { id: "deals", label: "Brand deals / leads" },
-  { id: "team", label: "Team / boss messages" },
-];
-
-const SCHEDULES: { id: Schedule; label: string; prompt: string }[] = [
-  { id: "2h", label: "Every 2 hours (Sophie's pick)", prompt: "Every 2 hours" },
-  { id: "twice", label: "Twice a day (9 AM & 3 PM)", prompt: "Twice a day, at 9 AM and 3 PM" },
-  { id: "daily", label: "Once a day at 8 AM", prompt: "Once a day at 8 AM" },
-];
-
-const LOGS: { id: LogTo; label: string; prompt: string }[] = [
+const TONES: { id: Tone; label: string; sample: string }[] = [
   {
-    id: "chat",
-    label: "Right inside Grok Bot chat",
-    prompt: "Post each to-do right here in this Grok Bot chat, with who wrote, what they need, and any due date.",
+    id: "warm",
+    label: "Warm & casual",
+    sample: "Hey Maya — yes, I can send the signed copy by Thursday. Want the invoice in the same email?",
   },
   {
-    id: "notion",
-    label: "Notion To-Do database",
-    prompt:
-      "Add each to-do as a row in my Notion To-Do database. If Notion is not connected yet, stop and ask me to connect it. Do not invent a database.",
+    id: "short",
+    label: "Short & direct",
+    sample: "Yes. Signed copy Thursday. Invoice too?",
   },
   {
-    id: "top3",
-    label: "Daily top-3 summary",
-    prompt: "Add it to a running list of what needs me: who wrote, what they need, and any due date.",
+    id: "friendly",
+    label: "Friendly & professional",
+    sample: "Hi Maya, I can send the signed copy by Thursday. Happy to include the invoice as well.",
   },
 ];
 
-const TONES: { id: Tone; label: string; prompt: string }[] = [
-  { id: "warm", label: "Warm & casual", prompt: "warm and casual, like a real person texting a friend" },
-  { id: "short", label: "Short & professional", prompt: "short and professional, no fluff" },
-  { id: "friendly", label: "Friendly & direct", prompt: "friendly and direct, clear about the next step" },
-];
+const TEST_PROMPT =
+  "Run my inbox triage right now on the last 24 hours. Draft only — do not send or delete anything.";
+
+const FIXES = [
+  {
+    id: "noisy",
+    title: "Too noisy?",
+    text: "Stop including newsletters, receipts, and automated notifications. Only show real humans, bills, and deadlines.",
+  },
+  {
+    id: "robot",
+    title: "Sounds like a robot?",
+    text: "Match my exact tone from these 2 emails I wrote: [paste 2 real sent emails]. Keep replies under 4 sentences.",
+  },
+  {
+    id: "pause",
+    title: "Pause the routine?",
+    text: "Pause my morning email routine",
+  },
+  {
+    id: "reschedule",
+    title: "Change the time?",
+    text: "Change my morning email routine to weekdays at 8:30 AM.",
+  },
+] as const;
 
 const GUARDRAIL =
   "NEVER send, reply, forward, or delete any email without asking me first. Always save or show a draft so I can review and press Send.";
@@ -114,9 +122,6 @@ function loadSaved(): Saved {
     return {
       ...DEFAULTS,
       ...parsed,
-      matters: Array.isArray(parsed.matters)
-        ? parsed.matters.filter((id): id is MatterId => MATTERS.some((m) => m.id === id))
-        : DEFAULTS.matters,
       checks: { ...EMPTY_CHECKS, ...(parsed.checks ?? {}) },
     };
   } catch {
@@ -124,68 +129,123 @@ function loadSaved(): Saved {
   }
 }
 
-function buildPrompt(state: Saved): string {
-  const schedule = SCHEDULES.find((s) => s.id === state.schedule)?.prompt ?? "Every 2 hours";
+function vipList(vip: string): string[] {
+  return vip
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
+
+function toneLabel(tone: Tone): string {
+  return TONES.find((t) => t.id === tone)?.label.toLowerCase() ?? "warm and casual";
+}
+
+function buildSetupPrompt(state: Saved): string {
   const inbox = state.provider === "outlook" ? "Outlook" : "Gmail";
-  const matters = MATTERS.filter((m) => state.matters.includes(m.id)).map((m) => m.label);
-  const log = LOGS.find((l) => l.id === state.logTo)?.prompt ?? LOGS[0].prompt;
-  const tone = TONES.find((t) => t.id === state.tone)?.prompt ?? TONES[0].prompt;
+  const vips = vipList(state.vip);
   const name = state.firstName.trim();
-  const signOff = name ? ` Sign each draft as ${name}.` : "";
-  const dailyDigest =
-    state.logTo === "top3"
-      ? [
-          "",
-          "Once a day, send me one short top-3 summary of what actually needs me. Do not send a new digest for every scan or every email.",
-        ]
-      : [];
+  const sample = state.voiceSample.trim();
+  const lines = [
+    `You are my Email Manager for my connected ${inbox} inbox.`,
+    "Create these recurring routines inside Grok Bot. Keep every result in this chat.",
+    "",
+  ];
 
-  return [
-    `${schedule}, scan my connected ${inbox} inbox for new unread emails since the last check.`,
-    "",
-    "Skip newsletters, promos, and generic receipts unless money is due.",
-    "",
-    "What matters most to me:",
-    ...(matters.length ? matters.map((m) => `- ${m}`) : ["- Real human emails that need a reply or a next step"]),
-    "",
-    "For every real action item:",
-    `1. ${log}`,
-    `2. Write a draft reply that sounds ${tone}, and save it as a draft.${signOff}`,
-    "3. If nothing needs me, say so in one short line.",
-    ...dailyDigest,
-    "",
-    "CRITICAL RULE: DRAFT ≠ SENT.",
-    GUARDRAIL,
-  ].join("\n");
+  if (state.morningOn) {
+    lines.push(
+      `1. Morning Inbox Triage — every day at ${state.morningTime}:`,
+      "- Scan the last 24 hours of email.",
+      "- Ignore newsletters, promos, receipts, and automated notifications.",
+      "- Send me: Top 3 must-reply emails, bills/invoices due, and calendar deadlines.",
+    );
+  } else {
+    lines.push("1. Morning Inbox Triage is off.");
+  }
+
+  lines.push("");
+  if (state.draftsOn) {
+    lines.push(
+      "2. Voice-Matched Draft Replies:",
+      `- Write ready-to-send draft replies for important emails. Tone: ${toneLabel(state.tone)}.`,
+      "- Keep each draft under 6 sentences.",
+    );
+    if (sample) lines.push(`- Match this sample of how I write: "${sample}"`);
+    if (name) lines.push(`- Sign drafts as ${name}.`);
+  } else {
+    lines.push("2. Voice-Matched Draft Replies are off. Still never send anything.");
+  }
+
+  lines.push("");
+  if (state.followupOn) {
+    const when = state.followupWhen === "monthu" ? "every Monday and Thursday at 9 AM" : "every Monday at 9 AM";
+    lines.push(
+      `3. 3-Day Follow-Up Nudges — ${when}:`,
+      "- Find sent emails waiting 3+ days with no reply, and unpaid invoices.",
+      "- Draft polite follow-ups for me to review.",
+    );
+  } else {
+    lines.push("3. 3-Day Follow-Up Nudges are off.");
+  }
+
+  lines.push("");
+  if (vips.length) {
+    lines.push(
+      "4. VIP Sender Alerts:",
+      `- Flag emails from these people or domains first: ${vips.join(", ")}.`,
+      "- Put VIP mail at the top. Mute the noise under it.",
+    );
+  } else {
+    lines.push("4. VIP Sender Alerts are off until I name someone.");
+  }
+
+  lines.push("");
+  if (state.cleanupOn) {
+    lines.push(
+      "5. Weekly Unsubscribe & Junk Cleanup — every Sunday evening:",
+      "- List the top noisy senders clogging my inbox so I can clean them out fast.",
+      "- Do not unsubscribe or delete anything unless I say so.",
+    );
+  } else {
+    lines.push("5. Weekly Unsubscribe & Junk Cleanup is off.");
+  }
+
+  lines.push("", "CRITICAL RULE: DRAFT ≠ SENT.", GUARDRAIL, "If a routine needs a schedule, set it and show me the saved time.");
+  return lines.join("\n");
 }
 
-function clearAppliedPromptChecks(checks: Checks): Checks {
-  return { ...checks, copied: false, pasted: false, routineOn: false, liveTest: false };
+function promptFingerprint(state: Saved): string {
+  return JSON.stringify({
+    provider: state.provider,
+    morningOn: state.morningOn,
+    morningTime: state.morningTime,
+    draftsOn: state.draftsOn,
+    tone: state.tone,
+    voiceSample: state.voiceSample,
+    followupOn: state.followupOn,
+    followupWhen: state.followupWhen,
+    vip: state.vip,
+    cleanupOn: state.cleanupOn,
+    firstName: state.firstName,
+  });
 }
 
-function promptChanged(prev: Saved, next: Saved): boolean {
-  return (
-    prev.provider !== next.provider ||
-    prev.schedule !== next.schedule ||
-    prev.logTo !== next.logTo ||
-    prev.tone !== next.tone ||
-    prev.firstName !== next.firstName ||
-    prev.matters.join("|") !== next.matters.join("|")
-  );
+function anyJobOn(state: Saved): boolean {
+  return state.morningOn || state.draftsOn || state.followupOn || state.cleanupOn || vipList(state.vip).length > 0;
 }
 
 function requiredDone(state: Saved): { done: number; total: number } {
   const flags = [
     state.started,
     state.checks.grokOpen,
-    state.checks.grokJob,
+    state.checks.namedBot,
     Boolean(state.provider),
+    state.checks.connected,
     state.checks.oneInbox,
-    state.started && state.matters.length > 0,
-    state.checks.copied,
+    state.started && anyJobOn(state),
+    state.checks.copiedSetup,
     state.checks.pasted,
-    state.checks.routineOn,
-    state.checks.liveTest,
+    state.checks.tested,
     state.checks.draftSend,
     state.checks.week1,
     state.checks.noSecrets,
@@ -193,11 +253,31 @@ function requiredDone(state: Saved): { done: number; total: number } {
   return { done: flags.filter(Boolean).length, total: flags.length };
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    try {
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      return document.execCommand("copy");
+    } finally {
+      area.remove();
+    }
+  }
+}
+
 export function BurritoGuide() {
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<Saved>(DEFAULTS);
-  const [copiedFlash, setCopiedFlash] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
+  const [setupCopied, setSetupCopied] = useState(false);
+  const [setupCopyFailed, setSetupCopyFailed] = useState(false);
   const [promptDirty, setPromptDirty] = useState(false);
 
   useEffect(() => {
@@ -215,37 +295,40 @@ export function BurritoGuide() {
   }, [ready, state]);
 
   useEffect(() => {
-    if (!copiedFlash) return;
-    const t = window.setTimeout(() => setCopiedFlash(false), 1800);
+    if (!setupCopied) return;
+    const t = window.setTimeout(() => setSetupCopied(false), 1800);
     return () => window.clearTimeout(t);
-  }, [copiedFlash]);
+  }, [setupCopied]);
 
-  const prompt = useMemo(() => buildPrompt(state), [state]);
+  const prompt = useMemo(() => buildSetupPrompt(state), [state]);
   const progress = requiredDone(state);
   const pct = Math.round((progress.done / progress.total) * 100);
   const finished =
     state.started &&
     state.checks.grokOpen &&
-    state.checks.grokJob &&
+    state.checks.namedBot &&
     Boolean(state.provider) &&
+    state.checks.connected &&
     state.checks.oneInbox &&
-    state.matters.length > 0 &&
-    state.checks.copied &&
+    anyJobOn(state) &&
+    state.checks.copiedSetup &&
     state.checks.pasted &&
-    state.checks.routineOn &&
-    state.checks.liveTest &&
+    state.checks.tested &&
     state.checks.draftSend &&
     state.checks.week1 &&
     state.checks.noSecrets;
 
   function patch(partial: Partial<Saved>) {
     const next = { ...state, ...partial };
-    if (!promptChanged(state, next)) {
+    if (promptFingerprint(state) === promptFingerprint(next)) {
       setState(next);
       return;
     }
     setPromptDirty(true);
-    setState({ ...next, checks: clearAppliedPromptChecks(next.checks) });
+    setState({
+      ...next,
+      checks: { ...next.checks, copiedSetup: false, pasted: false, tested: false },
+    });
   }
 
   function toggleCheck(key: keyof Checks) {
@@ -255,41 +338,17 @@ export function BurritoGuide() {
     }));
   }
 
-  function toggleMatter(id: MatterId) {
-    const on = state.matters.includes(id);
-    const matters = on ? state.matters.filter((m) => m !== id) : [...state.matters, id];
-    setPromptDirty(true);
-    setState({ ...state, matters, checks: clearAppliedPromptChecks(state.checks) });
-  }
-
-  async function copyPrompt() {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(prompt);
-      ok = true;
-    } catch {
-      const area = document.createElement("textarea");
-      try {
-        area.value = prompt;
-        area.setAttribute("readonly", "");
-        area.style.position = "fixed";
-        area.style.left = "-9999px";
-        document.body.appendChild(area);
-        area.select();
-        ok = document.execCommand("copy");
-      } finally {
-        area.remove();
-      }
-    }
+  async function copySetup() {
+    const ok = await copyText(prompt);
     if (!ok) {
-      setCopiedFlash(false);
-      setCopyFailed(true);
+      setSetupCopied(false);
+      setSetupCopyFailed(true);
       return;
     }
-    setCopyFailed(false);
-    setCopiedFlash(true);
+    setSetupCopyFailed(false);
+    setSetupCopied(true);
     setPromptDirty(false);
-    setState((prev) => ({ ...prev, checks: { ...prev.checks, copied: true } }));
+    setState((prev) => ({ ...prev, checks: { ...prev.checks, copiedSetup: true } }));
   }
 
   function start() {
@@ -300,11 +359,12 @@ export function BurritoGuide() {
   }
 
   function tweakPrompt() {
-    document.getElementById("step-3")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("step-2")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function resetAll() {
     setState(DEFAULTS);
+    setPromptDirty(false);
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -313,16 +373,18 @@ export function BurritoGuide() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  if (!ready) {
-    return <div className="burrito-root min-h-dvh" />;
-  }
+  if (!ready) return <div className="burrito-root min-h-dvh" />;
 
   const providerName = state.provider === "outlook" ? "Outlook" : "Gmail";
+  const connectLine = state.provider ? `Connect my ${providerName} account` : "";
+  const vips = vipList(state.vip);
+  const draftSample = TONES.find((t) => t.id === state.tone)?.sample ?? TONES[0].sample;
+  const signOff = state.firstName.trim() ? state.firstName.trim() : "you";
 
   return (
     <div className="burrito-root">
       <div className="sticky top-0 z-30 border-b-2 border-[var(--espresso)] bg-[var(--cream)]/95 px-4 py-3 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
+        <div className="mx-auto flex w-full max-w-5xl items-center gap-3">
           <div className="burrito-kicker text-[var(--ruby)]">Build along</div>
           <div className="burrito-progress min-w-0 flex-1" aria-hidden>
             <span style={{ width: `${Math.max(pct, 4)}%` }} />
@@ -333,30 +395,29 @@ export function BurritoGuide() {
         </div>
       </div>
 
-      <main className="mx-auto w-full max-w-3xl px-4 pb-20 pt-8 sm:px-6">
-        <section className="text-center">
+      <main className="mx-auto w-full max-w-5xl px-4 pb-20 pt-8 sm:px-6">
+        <section className="mx-auto max-w-3xl text-center">
           <p className="burrito-kicker inline-block rounded-full border-2 border-dashed border-[var(--ruby)] px-3 py-1 text-[var(--ruby)]">
             You commented BURRITO. Here you go.
           </p>
           <h1 className="burrito-title mt-5 text-[40px] text-[var(--ruby)] sm:text-[58px]">
-            Let&apos;s build your
+            Set up your
             <br />
-            first AI agent
+            Email Manager
           </h1>
           <p className="mt-3">
             <span className="burrito-tape text-[22px] sm:text-[26px]">for dummies</span>
           </p>
           <p className="mx-auto mt-5 max-w-xl text-[17px] font-medium leading-relaxed text-[var(--choco)]">
-            You commented BURRITO. Let&apos;s build your first AI agent together. 15 minutes. Hands on
-            keyboard. We set up an email bot that drafts replies — and you always press Send.
+            15 minutes. Grok Bot + one inbox. You get a morning brief and draft replies. You always press Send.
           </p>
         </section>
 
-        <section className="mt-8 grid gap-3 sm:grid-cols-3">
+        <section className="mx-auto mt-8 grid max-w-3xl gap-3 sm:grid-cols-3">
           {[
-            ["Ignore the fear", "You cannot break anything by typing a prompt. Take a breath."],
-            ["Close the 40 extra tabs", "Keep this guide and Grok Bot open. That is enough."],
-            ["Hands on keyboard", "Watching feels busy. Building one real thing is how it clicks."],
+            ["Open one app", "Grok Bot on your computer or phone. That is the only tool."],
+            ["Connect one inbox", "Gmail or Outlook. Not your bank. Not every account."],
+            ["Paste, test, done", "Copy the setup prompt, run one live scan, read the draft."],
           ].map(([title, body]) => (
             <div key={title} className="burrito-card px-4 py-4 text-left">
               <div className="burrito-kicker text-[var(--teal)]">{title}</div>
@@ -365,27 +426,24 @@ export function BurritoGuide() {
           ))}
         </section>
 
-        <button
-          type="button"
-          data-testid="start-building"
-          onClick={start}
-          className="mt-8 w-full rounded-full bg-[var(--ruby)] px-6 py-4 text-[18px] font-extrabold text-[var(--cream)] shadow-[0_8px_0_#6d0000] active:translate-y-px"
-        >
-          {state.started ? "Keep building" : "Start Building"}
-        </button>
-        <p className="mt-3 text-center text-[13px] text-[var(--choco)]">
-          Your taps and your prompt stay saved on this phone or laptop, even if you switch apps.
-        </p>
+        <div className="mx-auto max-w-3xl">
+          <button
+            type="button"
+            data-testid="start-building"
+            onClick={start}
+            className="mt-8 w-full rounded-full bg-[var(--ruby)] px-6 py-4 text-[18px] font-extrabold text-[var(--cream)] shadow-[0_8px_0_#6d0000] active:translate-y-px"
+          >
+            {state.started ? "Keep building" : "Start Building"}
+          </button>
+          <p className="mt-3 text-center text-[13px] text-[var(--choco)]">
+            Your taps and your prompt stay saved if you switch apps to download Grok Bot.
+          </p>
+        </div>
 
-        <Step
-          id="step-1"
-          n="1"
-          kicker="Get Grok Bot ready together"
-          title="Open Grok Bot and give it one job."
-        >
+        <Step id="step-1" n="1" kicker="Open Grok Bot and connect your inbox" title="Name it Email Manager. Connect one inbox.">
           <p className="text-[15.5px] leading-relaxed text-[var(--choco)]">
-            Grok Bot is the app where your helper lives. It is not the regular Grok chat. Download it,
-            sign in, then we name the job.
+            Open Grok Bot at grok.com or in the app. Sign in. Start a dedicated bot chat and name it{" "}
+            <strong>Email Manager</strong>.
           </p>
           <div className="flex flex-wrap gap-2">
             <a
@@ -409,54 +467,55 @@ export function BurritoGuide() {
             id="check-grok-open"
             on={state.checks.grokOpen}
             onToggle={() => toggleCheck("grokOpen")}
-            label="I opened Grok Bot on my computer or phone and signed in."
+            label="I opened Grok Bot and signed in."
           />
           <Check
-            id="check-grok-job"
-            on={state.checks.grokJob}
-            onToggle={() => toggleCheck("grokJob")}
-            label='I started a Bot chat and gave it one clear job, like "Email Bot".'
+            id="check-named-bot"
+            on={state.checks.namedBot}
+            onToggle={() => toggleCheck("namedBot")}
+            label='I started a bot chat named "Email Manager".'
           />
-          <Note>
-            Menus can look a little different on a phone vs a computer. If you get stuck, ask the Bot:
-            &ldquo;Help me start a new Bot named Email Bot.&rdquo; We will not guess secret click-paths.
-          </Note>
-        </Step>
 
-        <Step id="step-2" n="2" kicker="Connect ONE inbox" title="Start small. One inbox only.">
-          <p className="text-[15.5px] leading-relaxed text-[var(--choco)]">
-            Tap the email you actually use for work or creating. We leave bank mail and personal-everything
-            accounts for later.
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            {(["gmail", "outlook"] as Provider[]).map((id) => {
-              const on = state.provider === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`provider-${id}`}
-                  aria-pressed={on}
-                  onClick={() => patch({ provider: id })}
-                  className={`rounded-2xl border-2 px-4 py-4 text-[16px] font-extrabold ${
-                    on
-                      ? "border-[var(--ruby)] bg-[var(--ruby)] text-[var(--cream)]"
-                      : "border-[var(--espresso)] bg-white text-[var(--espresso)]"
-                  }`}
-                >
-                  {id === "gmail" ? "Gmail" : "Outlook"}
-                </button>
-              );
-            })}
-          </div>
-          <div
-            data-testid="provider-tip"
-            className="rounded-2xl border-2 border-[var(--teal)] bg-[#e7f1ef] px-4 py-3 text-[14.5px] leading-relaxed text-[var(--espresso)]"
-          >
-            {state.provider
-              ? `Ask your bot to connect ${providerName} and approve the sign-in card. Stay with one ${providerName} inbox for this first build.`
-              : "Pick Gmail or Outlook first. Then ask your bot to connect that inbox and approve the sign-in card."}
-          </div>
+          <Field label="Which inbox are we connecting?">
+            <div className="grid grid-cols-2 gap-3">
+              {(["gmail", "outlook"] as Provider[]).map((id) => {
+                const on = state.provider === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`provider-${id}`}
+                    aria-pressed={on}
+                    onClick={() => patch({ provider: id })}
+                    className={`rounded-2xl border-2 px-4 py-4 text-[16px] font-extrabold ${
+                      on
+                        ? "border-[var(--ruby)] bg-[var(--ruby)] text-[var(--cream)]"
+                        : "border-[var(--espresso)] bg-white text-[var(--espresso)]"
+                    }`}
+                  >
+                    {id === "gmail" ? "Gmail" : "Outlook"}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+
+          {state.provider ? (
+            <CopyLine
+              testId="copy-connect"
+              label={`Paste this into Email Manager`}
+              text={connectLine}
+            />
+          ) : (
+            <Note>Pick Gmail or Outlook first. Then copy the one-line connect message.</Note>
+          )}
+          <Note>Approve the sign-in card when Grok Bot shows it. Stay with this one inbox today.</Note>
+          <Check
+            id="check-connected"
+            on={state.checks.connected}
+            onToggle={() => toggleCheck("connected")}
+            label="I pasted the connect line and approved the sign-in card."
+          />
           <Check
             id="check-one-inbox"
             on={state.checks.oneInbox}
@@ -465,82 +524,112 @@ export function BurritoGuide() {
           />
         </Step>
 
-        <Step
-          id="step-3"
-          n="3"
-          kicker="Build your prompt live"
-          title="Tap what you want. Watch the prompt change."
-        >
+        <Step id="step-2" n="2" kicker="Pick your real email jobs" title="Turn on the jobs you actually want.">
           <p className="text-[15.5px] leading-relaxed text-[var(--choco)]">
-            This is the job you will paste into Email Bot. Change a chip and the box below updates right
-            away.
+            These jobs run inside Grok Bot chat. Toggle one and the preview below updates right away.
           </p>
 
-          <Field label="When should it check?">
-            <div className="grid gap-2">
-              {SCHEDULES.map((item) => (
-                <Choice
-                  key={item.id}
-                  testId={`schedule-${item.id}`}
-                  on={state.schedule === item.id}
-                  onClick={() => patch({ schedule: item.id })}
-                  label={item.label}
+          <JobToggle
+            id="job-morning"
+            on={state.morningOn}
+            onToggle={() => patch({ morningOn: !state.morningOn })}
+            title="Morning Inbox Triage"
+            body="Every morning, scan the last 24 hours. Skip newsletters and promos. Send Top 3 must-reply emails, bills due, and calendar deadlines."
+          />
+          {state.morningOn ? (
+            <Field label="Morning brief time">
+              <div className="grid grid-cols-3 gap-2">
+                {(["7:30 AM", "8:00 AM", "9:00 AM"] as MorningTime[]).map((time) => (
+                  <Choice
+                    key={time}
+                    testId={`time-${time.replace(":", "").replace(" ", "-")}`}
+                    on={state.morningTime === time}
+                    onClick={() => patch({ morningTime: time })}
+                    label={time}
+                  />
+                ))}
+              </div>
+            </Field>
+          ) : null}
+
+          <JobToggle
+            id="job-drafts"
+            on={state.draftsOn}
+            onToggle={() => patch({ draftsOn: !state.draftsOn })}
+            title="Voice-Matched Draft Replies"
+            body="Grok Bot writes a ready-to-send draft. It never auto-sends. You read it, then you press Send."
+          />
+          {state.draftsOn ? (
+            <>
+              <Field label="Draft tone">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {TONES.map((item) => (
+                    <Choice
+                      key={item.id}
+                      testId={`tone-${item.id}`}
+                      on={state.tone === item.id}
+                      onClick={() => patch({ tone: item.id })}
+                      label={item.label}
+                    />
+                  ))}
+                </div>
+              </Field>
+              <Field label="Paste 1 short sample of how you actually write (optional)">
+                <textarea
+                  data-testid="voice-sample"
+                  value={state.voiceSample}
+                  onChange={(e) => patch({ voiceSample: e.target.value })}
+                  placeholder="Hey — yes I can do Thursday. Send the brief when you can."
+                  rows={3}
+                  className="w-full rounded-2xl border-2 border-[var(--espresso)] bg-white px-4 py-3 text-[15px] text-[var(--espresso)] outline-none"
                 />
-              ))}
-            </div>
+              </Field>
+            </>
+          ) : null}
+
+          <JobToggle
+            id="job-followup"
+            on={state.followupOn}
+            onToggle={() => patch({ followupOn: !state.followupOn })}
+            title="3-Day Follow-Up Nudges"
+            body="Find sent emails waiting 3+ days with no reply, or unpaid invoices. Draft a polite follow-up for you to review."
+          />
+          {state.followupOn ? (
+            <Field label="When should follow-ups run?">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Choice
+                  testId="follow-mon"
+                  on={state.followupWhen === "mon"}
+                  onClick={() => patch({ followupWhen: "mon" })}
+                  label="Monday 9 AM"
+                />
+                <Choice
+                  testId="follow-monthu"
+                  on={state.followupWhen === "monthu"}
+                  onClick={() => patch({ followupWhen: "monthu" })}
+                  label="Mon & Thu 9 AM"
+                />
+              </div>
+            </Field>
+          ) : null}
+
+          <Field label="VIP sender alerts (optional, 1–3 names or domains)">
+            <input
+              data-testid="vip-input"
+              value={state.vip}
+              onChange={(e) => patch({ vip: e.target.value })}
+              placeholder="Maya Chen, acme.com, Mom"
+              className="w-full rounded-2xl border-2 border-[var(--espresso)] bg-white px-4 py-3 text-[16px] text-[var(--espresso)] outline-none"
+            />
           </Field>
 
-          <Field label="What matters most to you">
-            <div className="flex flex-wrap gap-2">
-              {MATTERS.map((item) => {
-                const on = state.matters.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`matter-${item.id}`}
-                    aria-pressed={on}
-                    onClick={() => toggleMatter(item.id)}
-                    className={`rounded-full border-2 px-3.5 py-2 text-[13.5px] font-bold ${
-                      on
-                        ? "border-[var(--teal)] bg-[var(--teal)] text-[var(--cream)]"
-                        : "border-[var(--espresso)] bg-white text-[var(--espresso)]"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          </Field>
-
-          <Field label="Where should it log to-dos?">
-            <div className="grid gap-2">
-              {LOGS.map((item) => (
-                <Choice
-                  key={item.id}
-                  testId={`log-${item.id}`}
-                  on={state.logTo === item.id}
-                  onClick={() => patch({ logTo: item.id })}
-                  label={item.label}
-                />
-              ))}
-            </div>
-          </Field>
-
-          <Field label="How should drafts sound?">
-            <div className="grid gap-2 sm:grid-cols-3">
-              {TONES.map((item) => (
-                <Choice
-                  key={item.id}
-                  testId={`tone-${item.id}`}
-                  on={state.tone === item.id}
-                  onClick={() => patch({ tone: item.id })}
-                  label={item.label}
-                />
-              ))}
-            </div>
-          </Field>
+          <JobToggle
+            id="job-cleanup"
+            on={state.cleanupOn}
+            onToggle={() => patch({ cleanupOn: !state.cleanupOn })}
+            title="Weekly Unsubscribe & Junk Cleanup"
+            body="Every Sunday evening, list the top noisy senders so you can clean them out fast. It lists. It does not delete."
+          />
 
           <Field label="First name for signing drafts (optional)">
             <input
@@ -556,69 +645,116 @@ export function BurritoGuide() {
             Locked-in safety rule: DRAFT ≠ SENT. {GUARDRAIL}
           </div>
 
-          <div>
-            <div className="burrito-kicker mb-2 text-[var(--choco)]">Your ready-to-paste prompt</div>
-            <pre data-testid="prompt-box" className="burrito-code p-4 text-[13px] leading-relaxed sm:text-[13.5px]">
-              {prompt}
-            </pre>
-          </div>
+          <div className="burrito-split">
+            <div>
+              <div className="burrito-kicker mb-2 text-[var(--choco)]">A. Your ready-to-paste setup prompt</div>
+              <pre data-testid="prompt-box" className="burrito-code max-h-[420px] overflow-auto p-4 text-[12.5px] leading-relaxed sm:text-[13px]">
+                {prompt}
+              </pre>
+              {promptDirty ? (
+                <p data-testid="prompt-dirty" className="mt-3 rounded-2xl bg-[#efe4cc] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--choco)]">
+                  Your setup changed. Copy the new prompt, paste it into Email Manager, and run one fresh test.
+                </p>
+              ) : null}
+              <button
+                type="button"
+                data-testid="copy-prompt"
+                onClick={copySetup}
+                className="mt-3 w-full rounded-full bg-[var(--ruby)] px-6 py-4 text-[17px] font-extrabold text-[var(--cream)] shadow-[0_8px_0_#6d0000] active:translate-y-px"
+              >
+                {setupCopied ? "Copied!" : "Copy Setup Prompt"}
+              </button>
+              {setupCopyFailed ? (
+                <p data-testid="copy-failed" className="mt-2 text-[13.5px] font-semibold text-[var(--ruby)]">
+                  Copy did not work. Select the prompt above and copy it yourself.
+                </p>
+              ) : null}
+            </div>
 
-          {promptDirty ? (
-            <p data-testid="prompt-dirty" className="rounded-2xl bg-[#efe4cc] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--choco)]">
-              Your prompt changed. Copy it again, paste the new version into Grok Bot, and run one fresh test.
-            </p>
-          ) : null}
-          <button
-            type="button"
-            data-testid="copy-prompt"
-            onClick={copyPrompt}
-            className="w-full rounded-full bg-[var(--ruby)] px-6 py-4 text-[18px] font-extrabold text-[var(--cream)] shadow-[0_8px_0_#6d0000] active:translate-y-px"
-          >
-            {copiedFlash ? "Copied!" : "Copy My Prompt"}
-          </button>
-          {copyFailed ? (
-            <p data-testid="copy-failed" className="text-[13.5px] font-semibold text-[var(--ruby)]">
-              Copy did not work. Select the prompt above and copy it yourself.
-            </p>
-          ) : null}
+            <div data-testid="live-preview" className="rounded-[24px] border-2 border-[var(--espresso)] bg-white p-4 shadow-[4px_5px_0_var(--espresso)]">
+              <div className="burrito-kicker text-[var(--teal)]">B. Live preview: what Grok Bot will send you</div>
+              <p className="mt-2 text-[13px] text-[var(--choco)]">Sample only. Your real inbox will fill in the names.</p>
+
+              {vips.length ? (
+                <div data-testid="preview-vip" className="mt-3 rounded-2xl border-2 border-[var(--ruby)] bg-[#f8e4e4] px-3 py-3">
+                  <div className="burrito-kicker text-[var(--ruby)]">VIP first</div>
+                  <p className="mt-1 text-[14.5px] font-bold text-[var(--espresso)]">
+                    {vips[0]} — needs a reply today
+                  </p>
+                </div>
+              ) : null}
+
+              {state.morningOn ? (
+                <div data-testid="preview-morning" className="mt-3 rounded-2xl bg-[var(--cream)] px-3 py-3">
+                  <div className="burrito-kicker text-[var(--choco)]">Morning brief · {state.morningTime}</div>
+                  <ul className="mt-2 space-y-1.5 text-[14px] leading-snug text-[var(--espresso)]">
+                    <li>1. Maya Chen — “Can you send the signed copy?”</li>
+                    <li>2. Studio invoice #184 — due Friday</li>
+                    <li>3. Calendar — brand call moved to 3:30 PM</li>
+                  </ul>
+                </div>
+              ) : (
+                <p className="mt-3 text-[14px] text-[var(--choco)]">Turn on Morning Inbox Triage to see your daily brief.</p>
+              )}
+
+              {state.draftsOn ? (
+                <div data-testid="preview-draft" className="mt-3 rounded-2xl border-2 border-[var(--teal)] px-3 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="burrito-kicker text-[var(--teal)]">Draft reply</div>
+                    <span className="rounded-full bg-[var(--teal)] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--cream)]">
+                      Review & Press Send
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[14px] leading-relaxed text-[var(--espresso)]">{draftSample}</p>
+                  <p className="mt-2 text-[13px] font-semibold text-[var(--choco)]">— {signOff}</p>
+                </div>
+              ) : null}
+
+              {state.followupOn ? (
+                <div data-testid="preview-followup" className="mt-3 rounded-2xl bg-[#efe4cc] px-3 py-3">
+                  <div className="burrito-kicker text-[var(--choco)]">
+                    Follow-up nudge · {state.followupWhen === "monthu" ? "Mon & Thu 9 AM" : "Monday 9 AM"}
+                  </div>
+                  <p className="mt-2 text-[14px] leading-snug text-[var(--espresso)]">
+                    Jordan still has not replied about the March invoice. Draft ready for you to review.
+                  </p>
+                </div>
+              ) : null}
+
+              {state.cleanupOn ? (
+                <p data-testid="preview-cleanup" className="mt-3 text-[13.5px] text-[var(--choco)]">
+                  Sunday evening: a short list of noisy senders. You choose what to clean.
+                </p>
+              ) : null}
+            </div>
+          </div>
         </Step>
 
-        <Step
-          id="step-4"
-          n="4"
-          kicker="Paste it and try once"
-          title="Turn on the routine. Run 1 live test."
-        >
+        <Step id="step-3" n="3" kicker="Paste, test live, and fine-tune" title="Run one real scan. Then fix Day 1 snags.">
           <Check
             id="check-pasted"
             on={state.checks.pasted}
             onToggle={() => toggleCheck("pasted")}
-            label="I pasted my custom prompt into my Email Bot chat in Grok Bot."
+            label="I pasted my setup prompt into Email Manager."
           />
+          <CopyLine testId="copy-test" label="Then copy this test prompt" text={TEST_PROMPT} />
           <Check
-            id="check-routine"
-            on={state.checks.routineOn}
-            onToggle={() => toggleCheck("routineOn")}
-            label="I confirmed the recurring routine when Grok Bot set it up."
+            id="check-tested"
+            on={state.checks.tested}
+            onToggle={() => toggleCheck("tested")}
+            label="I ran the test and read the first draft before touching Send."
           />
-          <Check
-            id="check-live-test"
-            on={state.checks.liveTest}
-            onToggle={() => toggleCheck("liveTest")}
-            label="I asked it to run one test scan right now, and I read its first draft before touching Send."
-          />
-          <Note>
-            A new routine often waits for its next clock time. Ask in chat: &ldquo;Run one test scan right
-            now.&rdquo; Then read the draft. Do not press Send unless you mean to.
-          </Note>
+
+          <Field label="Fix it fast">
+            <div className="grid gap-3">
+              {FIXES.map((fix) => (
+                <CopyLine key={fix.id} testId={`copy-fix-${fix.id}`} label={fix.title} text={fix.text} />
+              ))}
+            </div>
+          </Field>
         </Step>
 
-        <Step
-          id="step-5"
-          n="5"
-          kicker="DRAFT ≠ SENT safety check"
-          title="Three taps. Then you are done."
-        >
+        <Step id="step-4" n="4" kicker="DRAFT ≠ SENT safety check" title="Three taps. Then you are done.">
           <Check
             id="check-draft-send"
             on={state.checks.draftSend}
@@ -640,16 +776,13 @@ export function BurritoGuide() {
         </Step>
 
         {finished ? (
-          <section
-            data-testid="completion-banner"
-            className="burrito-celebrate mt-10 px-5 py-7 text-center"
-          >
+          <section data-testid="completion-banner" className="burrito-celebrate mt-10 px-5 py-7 text-center">
             <p className="burrito-kicker">You did it</p>
             <h2 className="burrito-title mt-3 text-[32px] text-[var(--cream)] sm:text-[42px]">
               You just built your first AI agent! 🌯
             </h2>
             <p className="mx-auto mt-3 max-w-md text-[15.5px] leading-relaxed text-[var(--cream)]">
-              Your Email Bot can scan, sort, and draft. You still press Send. That is the whole trick.
+              Email Manager can scan, brief, and draft. You still press Send.
             </p>
             <div className="mt-5 grid gap-2 sm:grid-cols-2">
               <button
@@ -658,7 +791,7 @@ export function BurritoGuide() {
                 onClick={tweakPrompt}
                 className="rounded-full bg-[var(--cream)] px-5 py-3 text-[15px] font-extrabold text-[var(--ruby)]"
               >
-                Tweak my prompt
+                Tweak my setup
               </button>
               <button
                 type="button"
@@ -680,9 +813,7 @@ export function BurritoGuide() {
           <p className="text-[18px] font-extrabold leading-snug">
             I&apos;m Sophie, and this is AI Agents for Dummies.
           </p>
-          <p className="mt-2 text-[15px] leading-relaxed">
-            Learning should make you feel capable, not behind.
-          </p>
+          <p className="mt-2 text-[15px] leading-relaxed">Learning should make you feel capable, not behind.</p>
           <p className="mt-4 text-[15px] font-bold">@nextbysophie</p>
         </footer>
       </main>
@@ -737,24 +868,50 @@ function Check({
       aria-pressed={on}
       onClick={onToggle}
       className={`flex w-full items-start gap-3 rounded-2xl border-2 px-3.5 py-3 text-left ${
-        on
-          ? "border-[var(--teal)] bg-[#e7f1ef]"
-          : "border-[var(--espresso)] bg-white"
+        on ? "border-[var(--teal)] bg-[#e7f1ef]" : "border-[var(--espresso)] bg-white"
       }`}
     >
       <span
         aria-hidden
         className={`mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-md border-2 text-[13px] font-extrabold ${
-          on
-            ? "border-[var(--teal)] bg-[var(--teal)] text-[var(--cream)]"
-            : "border-[var(--espresso)] text-transparent"
+          on ? "border-[var(--teal)] bg-[var(--teal)] text-[var(--cream)]" : "border-[var(--espresso)] text-transparent"
         }`}
       >
         ✓
       </span>
-      <span className={`text-[15px] leading-snug ${on ? "text-[var(--choco)]" : "text-[var(--espresso)]"}`}>
-        {label}
-      </span>
+      <span className={`text-[15px] leading-snug ${on ? "text-[var(--choco)]" : "text-[var(--espresso)]"}`}>{label}</span>
+    </button>
+  );
+}
+
+function JobToggle({
+  id,
+  on,
+  onToggle,
+  title,
+  body,
+}: {
+  id: string;
+  on: boolean;
+  onToggle: () => void;
+  title: string;
+  body: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={id}
+      aria-pressed={on}
+      onClick={onToggle}
+      className={`w-full rounded-2xl border-2 px-4 py-4 text-left ${
+        on ? "border-[var(--teal)] bg-[#e7f1ef]" : "border-[var(--espresso)] bg-white"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-[16px] font-extrabold text-[var(--espresso)]">{title}</div>
+        <span className={`burrito-kicker ${on ? "text-[var(--teal)]" : "text-[var(--choco)]"}`}>{on ? "On" : "Off"}</span>
+      </div>
+      <p className="mt-2 text-[14px] leading-snug text-[var(--choco)]">{body}</p>
     </button>
   );
 }
@@ -777,9 +934,7 @@ function Choice({
       aria-pressed={on}
       onClick={onClick}
       className={`rounded-2xl border-2 px-4 py-3 text-left text-[14.5px] font-bold ${
-        on
-          ? "border-[var(--ruby)] bg-[#f8e4e4] text-[var(--espresso)]"
-          : "border-[var(--espresso)] bg-white text-[var(--espresso)]"
+        on ? "border-[var(--ruby)] bg-[#f8e4e4] text-[var(--espresso)]" : "border-[var(--espresso)] bg-white text-[var(--espresso)]"
       }`}
     >
       {label}
@@ -787,7 +942,40 @@ function Choice({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function CopyLine({ testId, label, text }: { testId: string; label: string; text: string }) {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1800);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+
+  return (
+    <div className="rounded-2xl border-2 border-[var(--espresso)] bg-[var(--cream)] p-3">
+      <div className="burrito-kicker text-[var(--choco)]">{label}</div>
+      <p className="mt-2 text-[14.5px] font-semibold leading-snug text-[var(--espresso)]">{text}</p>
+      <button
+        type="button"
+        data-testid={testId}
+        onClick={async () => {
+          const ok = await copyText(text);
+          setFailed(!ok);
+          setCopied(ok);
+        }}
+        className="mt-3 w-full rounded-full bg-[var(--ruby)] px-4 py-2.5 text-[14px] font-extrabold text-[var(--cream)]"
+      >
+        {copied ? "Copied!" : "Copy"}
+      </button>
+      {failed ? (
+        <p className="mt-2 text-[13px] font-semibold text-[var(--ruby)]">Copy did not work. Select the line and copy it yourself.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
       <div className="burrito-kicker mb-2 text-[var(--choco)]">{label}</div>
@@ -798,8 +986,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function Note({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-2xl bg-[#efe4cc] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--choco)]">
-      {children}
-    </p>
+    <p className="rounded-2xl bg-[#efe4cc] px-4 py-3 text-[13.5px] leading-relaxed text-[var(--choco)]">{children}</p>
   );
 }

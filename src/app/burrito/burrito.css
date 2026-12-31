@@ -88,6 +88,18 @@ body:has(.burrito-root) {
   transition: width 280ms ease;
 }
 
+.burrito-split {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 960px) {
+  .burrito-split {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .burrito-progress > span {
     transition: none;

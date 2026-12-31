@@ -18,9 +18,9 @@ const serif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "BURRITO — build your first AI agent with Sophie",
+  title: "BURRITO — set up your Grok Bot Email Manager",
   description:
-    "A free, open build-along. Download Grok Bot with Sophie and set up an email bot that drafts replies and never hits Send for you.",
+    "A free, open build-along. Connect one inbox to Grok Bot, turn on real email jobs, and keep every reply as a draft until you press Send.",
 };
 
 export const viewport: Viewport = {
