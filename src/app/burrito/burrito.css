@@ -56,6 +56,14 @@ body:has(.burrito-root) {
   box-shadow: 4px 5px 0 var(--espresso);
 }
 
+.burrito-celebrate {
+  background: var(--ruby);
+  color: var(--cream);
+  border: 2px solid var(--espresso);
+  border-radius: 24px;
+  box-shadow: 4px 5px 0 var(--espresso);
+}
+
 .burrito-code {
   background: var(--code);
   color: #f6efe0;

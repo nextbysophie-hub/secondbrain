@@ -156,7 +156,7 @@ function requiredDone(state: Saved): { done: number; total: number } {
     state.checks.grokJob,
     Boolean(state.provider),
     state.checks.oneInbox,
-    state.matters.length > 0,
+    state.started && state.matters.length > 0,
     state.checks.copied,
     state.checks.pasted,
     state.checks.routineOn,
@@ -585,13 +585,13 @@ export function BurritoGuide() {
         {finished ? (
           <section
             data-testid="completion-banner"
-            className="burrito-card mt-10 bg-[var(--ruby)] px-5 py-7 text-center text-[var(--cream)]"
+            className="burrito-celebrate mt-10 px-5 py-7 text-center"
           >
             <p className="burrito-kicker">You did it</p>
-            <h2 className="burrito-title mt-3 text-[32px] sm:text-[42px]">
+            <h2 className="burrito-title mt-3 text-[32px] text-[var(--cream)] sm:text-[42px]">
               You just built your first AI agent! 🌯
             </h2>
-            <p className="mx-auto mt-3 max-w-md text-[15.5px] leading-relaxed">
+            <p className="mx-auto mt-3 max-w-md text-[15.5px] leading-relaxed text-[var(--cream)]">
               Your Email Bot can scan, sort, and draft. You still press Send. That is the whole trick.
             </p>
             <div className="mt-5 grid gap-2 sm:grid-cols-2">
@@ -619,7 +619,7 @@ export function BurritoGuide() {
           </p>
         )}
 
-        <footer className="mt-12 rounded-[28px] bg-[var(--ruby)] px-5 py-8 text-center text-[var(--cream)]">
+        <footer className="burrito-celebrate mt-12 px-5 py-8 text-center">
           <p className="text-[18px] font-extrabold leading-snug">
             I&apos;m Sophie, and this is AI Agents for Dummies.
           </p>
