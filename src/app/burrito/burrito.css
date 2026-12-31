@@ -1,0 +1,107 @@
+body:has(.burrito-root) {
+  background: #f9efd7;
+  color: #2e1f18;
+}
+
+.burrito-root {
+  --cream: #f9efd7;
+  --ruby: #a60000;
+  --choco: #4d3227;
+  --espresso: #2e1f18;
+  --teal: #3f6e68;
+  --code: #1c1a17;
+  --card: #fff8ea;
+  --line: #e4d3b0;
+  min-height: 100dvh;
+  background: var(--cream);
+  color: var(--espresso);
+  font-family: var(--font-tight), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.015em;
+}
+
+.burrito-root * {
+  box-sizing: border-box;
+}
+
+.burrito-kicker {
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.burrito-title {
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+}
+
+.burrito-tape {
+  display: inline-block;
+  transform: rotate(-2deg);
+  background: #efe0bf;
+  color: var(--choco);
+  font-family: var(--font-serif-italic), ui-serif, Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0;
+  padding: 0.15rem 0.7rem 0.28rem;
+  box-shadow: 0 1px 0 rgba(46, 31, 24, 0.08);
+}
+
+.burrito-card {
+  background: var(--card);
+  border: 2px solid var(--espresso);
+  border-radius: 24px;
+  box-shadow: 4px 5px 0 var(--espresso);
+}
+
+.burrito-celebrate {
+  background: var(--ruby);
+  color: var(--cream);
+  border: 2px solid var(--espresso);
+  border-radius: 24px;
+  box-shadow: 4px 5px 0 var(--espresso);
+}
+
+.burrito-code {
+  background: var(--code);
+  color: #f6efe0;
+  border-radius: 18px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.burrito-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: #ead9b6;
+  overflow: hidden;
+}
+
+.burrito-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--ruby);
+  border-radius: inherit;
+  transition: width 280ms ease;
+}
+
+.burrito-split {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 960px) {
+  .burrito-split {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .burrito-progress > span {
+    transition: none;
+  }
+}
